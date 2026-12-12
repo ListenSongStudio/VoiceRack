@@ -5,6 +5,7 @@
 #include "PresetDropdown.h"
 #include "PresetDialog.h"
 #include "PresetManager.h"
+#include "ScanProgressWindow.h"
 #include "VoiceRackProcessor.h"
 
 namespace voicerack
@@ -442,6 +443,17 @@ namespace voicerack
             if (safe == nullptr)
                 return;
 
+            // Let the progress window settle on 100% briefly, then close it.
+            if (safe->scanProgressWindow != nullptr && ! safe->scanProgressWindow->wasClosed())
+            {
+                safe->scanProgressWindow->setProgress (
+                    safe->processor.getCatalog().getScanProgress().total,
+                    safe->processor.getCatalog().getScanProgress().total,
+                    {}, false);
+                safe->scanProgressWindow->setState (ScanProgressWindow::State::done);
+                safe->scanDoneCloseAt = juce::Time::getMillisecondCounterHiRes() + 700.0;
+            }
+
             safe->updateZoneHints();
             safe->refreshLists();
             safe->reopenPendingPickerIfScanFinished();
@@ -778,6 +790,13 @@ namespace voicerack
 
     void VoiceRackEditor::timerCallback()
     {
+        if (scanDoneCloseAt > 0.0 && juce::Time::getMillisecondCounterHiRes() > scanDoneCloseAt)
+        {
+            scanDoneCloseAt = 0.0;
+            scanProgressWindow.reset();
+            repaint();
+        }
+
         if (toastText.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() > toastHideTime)
         {
             toastText.clear();
@@ -795,7 +814,10 @@ namespace voicerack
         }
 
         if (processor.getCatalog().isScanning())
+        {
             updateZoneHints();
+            refreshScanProgressWindow();
+        }
     }
 
     void VoiceRackEditor::showToast (const juce::String& text)
@@ -977,6 +999,62 @@ namespace voicerack
     void VoiceRackEditor::setPresetDisplayName (const juce::String& name)
     {
         presetBar.setCurrentName (name);
+    }
+
+    void VoiceRackEditor::addScanPath()
+    {
+        juce::Component::SafePointer<VoiceRackEditor> safe (this);
+
+        fileChooser = std::make_unique<juce::FileChooser> (
+            juce::String::fromUTF8 ("选择 VST3 扫描目录"),
+            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+            "*");
+
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                      | juce::FileBrowserComponent::canSelectDirectories,
+            [safe] (const juce::FileChooser& chooser)
+            {
+                if (safe == nullptr)
+                    return;
+
+                const auto result = chooser.getResult();
+
+                if (result == juce::File() || ! result.isDirectory())
+                    return;
+
+                auto paths = PluginCatalog::getCustomPaths();
+                const auto chosen = result.getFullPathName();
+
+                if (paths.contains (chosen))
+                {
+                    safe->showToast (juce::String::fromUTF8 ("该目录已在列表中"));
+                    return;
+                }
+
+                paths.add (chosen);
+                PluginCatalog::setCustomPaths (paths);
+                safe->showToast (juce::String::fromUTF8 ("已添加：") + result.getFileName()
+                                 + juce::String::fromUTF8 ("，正在重新扫描"));
+                safe->processor.getCatalog().startScan (true);
+            });
+    }
+
+    void VoiceRackEditor::refreshScanProgressWindow()
+    {
+        auto& catalog = processor.getCatalog();
+
+        if (! catalog.isScanning())
+            return;
+
+        const auto p = catalog.getScanProgress();
+
+        if (scanProgressWindow == nullptr || scanProgressWindow->wasClosed())
+        {
+            scanProgressWindow = std::make_unique<ScanProgressWindow>();
+            scanProgressWindow->setCentrePosition (getScreenBounds().getCentre());
+        }
+
+        scanProgressWindow->setProgress (p.done, p.total, p.currentFile, p.timedOutLast);
     }
 
     void VoiceRackEditor::scanWavesInProcess()
@@ -1190,6 +1268,30 @@ namespace voicerack
         menu.addSeparator();
         menu.addItem (-1, juce::String::fromUTF8 ("重新扫描 VST3 列表…"));
 
+        // Custom scan folders live next to the rescan action. The submenu lists
+        // the current folders (click to remove) plus an "add" action.
+        {
+            juce::PopupMenu sub;
+            const auto paths = PluginCatalog::getCustomPaths();
+
+            for (int i = 0; i < paths.size(); ++i)
+                sub.addItem (1000 + i, juce::File (paths[i]).getFileName());
+
+            if (! paths.isEmpty())
+                sub.addSeparator();
+
+            sub.addItem (1099, juce::String::fromUTF8 ("添加扫描目录…"));
+
+            if (paths.isEmpty())
+                sub.addItem (-4, juce::String::fromUTF8 ("（未添加自定义目录）"), false, false);
+
+            sub.addSeparator();
+            sub.addItem (1100, juce::String::fromUTF8 ("仅扫描自定义目录"),
+                         true, PluginCatalog::isCustomOnly());
+
+            menu.addSubMenu (juce::String::fromUTF8 ("扫描目录…"), sub, true);
+        }
+
         if (! processor.getCatalog().getFailedFiles().isEmpty())
             menu.addItem (-2, juce::String::fromUTF8 ("查看 ")
                              + juce::String (processor.getCatalog().getFailedFiles().size())
@@ -1242,6 +1344,47 @@ namespace voicerack
                                 if (result == 2001)
                                 {
                                     safe->scanWavesInProcess();
+                                    return;
+                                }
+
+                                if (result == 1099)
+                                {
+                                    safe->addScanPath();
+                                    return;
+                                }
+
+                                if (result == 1100)
+                                {
+                                    const bool enabling = ! PluginCatalog::isCustomOnly();
+
+                                    if (enabling && PluginCatalog::getCustomPaths().isEmpty())
+                                    {
+                                        safe->showToast (juce::String::fromUTF8 (
+                                            "请先添加自定义目录"));
+                                        return;
+                                    }
+
+                                    PluginCatalog::setCustomOnly (enabling);
+                                    safe->showToast (juce::String::fromUTF8 (
+                                        enabling ? "已设为仅扫描自定义目录，正在重新扫描"
+                                                 : "已恢复扫描系统目录，正在重新扫描"));
+                                    safe->processor.getCatalog().startScan (true);
+                                    return;
+                                }
+
+                                if (result >= 1000 && result < 1099)
+                                {
+                                    auto paths = PluginCatalog::getCustomPaths();
+                                    const int idx = result - 1000;
+
+                                    if (idx >= 0 && idx < paths.size())
+                                    {
+                                        const auto removed = paths[idx];
+                                        paths.remove (idx);
+                                        PluginCatalog::setCustomPaths (paths);
+                                        safe->showToast (juce::String::fromUTF8 ("已移除：") + juce::File (removed).getFileName());
+                                        safe->processor.getCatalog().startScan (true);
+                                    }
                                     return;
                                 }
 
