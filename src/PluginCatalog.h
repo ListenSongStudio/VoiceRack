@@ -28,8 +28,40 @@ namespace voicerack
                        juce::AudioPluginFormatManager& formatsToUse);
         ~PluginCatalog() override;
 
-        /** Standard VST3 bundle locations on this machine. */
+        /** VST3 bundle locations to scan.
+
+            Normally the standard system folders plus the user's custom folders.
+            When "custom only" is enabled, only the user-added folders are returned.
+        */
         static juce::FileSearchPath standardVst3Paths();
+
+        /** File backing the user-added VST3 folders. */
+        static juce::File getCustomPathsFile();
+
+        /** User-added VST3 folders, read from `%APPDATA%/VoiceRack/custom-paths.txt`. */
+        static juce::StringArray getCustomPaths();
+
+        /** Replaces the custom folder list. Invalid folders are dropped. */
+        static void setCustomPaths (const juce::StringArray& paths);
+
+        /** File backing the "custom folders only" switch. */
+        static juce::File getCustomOnlyFile();
+
+        /** True when scanning is restricted to the user-added folders. */
+        static bool isCustomOnly();
+
+        /** Persists the "custom folders only" switch. */
+        static void setCustomOnly (bool enabled);
+
+        /** Structured scan progress for a progress window. Thread-safe. */
+        struct ScanProgress
+        {
+            int done = 0;
+            int total = 0;
+            juce::String currentFile;   // file name of the bundle being scanned
+            bool timedOutLast = false;
+        };
+        ScanProgress getScanProgress() const;
 
         /** True when a description points at this very bundle.
 
@@ -132,6 +164,7 @@ namespace voicerack
 
         mutable juce::CriticalSection progressLock;
         juce::String progressText;
+        ScanProgress scanProgress;
         bool forceRescan = false;
         juce::StringArray lastFailedFiles;
 
