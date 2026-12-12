@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(VoiceRack VERSION 0.18 LANGUAGES C CXX)
+project(VoiceRack VERSION 0.20 LANGUAGES C CXX)
 
 # Single source of truth for the version shown in the UI (see VERSION.md).
 set(VOICERACK_VERSION_STRING "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
@@ -43,6 +43,7 @@ set(VOICERACK_GUI_SOURCES
     src/PluginEditorWindow.cpp
     src/PresetDialog.cpp
     src/PresetDropdown.cpp
+    src/ScanProgressWindow.cpp
     src/VoiceRackEditor.cpp)
 
 # --- the plugin ---------------------------------------------------------------
