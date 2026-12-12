@@ -108,6 +108,75 @@ namespace voicerack
         return looksLikeOwnBundle (d);
     }
 
+    juce::File PluginCatalog::getCustomPathsFile()
+    {
+        return appDataFolder().getChildFile ("custom-paths.txt");
+    }
+
+    juce::File PluginCatalog::getCustomOnlyFile()
+    {
+        return appDataFolder().getChildFile ("custom-only.txt");
+    }
+
+    bool PluginCatalog::isCustomOnly()
+    {
+        return getCustomOnlyFile().existsAsFile();
+    }
+
+    void PluginCatalog::setCustomOnly (bool enabled)
+    {
+        const auto file = getCustomOnlyFile();
+
+        if (enabled)
+        {
+            file.getParentDirectory().createDirectory();
+            file.replaceWithText ("1");
+        }
+        else
+        {
+            file.deleteFile();
+        }
+    }
+
+    juce::StringArray PluginCatalog::getCustomPaths()
+    {
+        juce::StringArray result;
+        const auto file = getCustomPathsFile();
+
+        if (! file.existsAsFile())
+            return result;
+
+        const auto lines = juce::StringArray::fromLines (file.loadFileAsString());
+
+        for (const auto& line : lines)
+        {
+            const auto trimmed = line.trim();
+
+            if (trimmed.isNotEmpty() && juce::File (trimmed).isDirectory())
+                result.addIfNotAlreadyThere (trimmed);
+        }
+
+        return result;
+    }
+
+    void PluginCatalog::setCustomPaths (const juce::StringArray& paths)
+    {
+        const auto file = getCustomPathsFile();
+        file.getParentDirectory().createDirectory();
+
+        juce::StringArray kept;
+
+        for (const auto& p : paths)
+        {
+            const auto trimmed = p.trim();
+
+            if (trimmed.isNotEmpty() && juce::File (trimmed).isDirectory())
+                kept.addIfNotAlreadyThere (trimmed);
+        }
+
+        file.replaceWithText (kept.joinIntoString ("\n"));
+    }
+
     juce::FileSearchPath PluginCatalog::standardVst3Paths()
     {
         juce::FileSearchPath paths;
@@ -118,12 +187,23 @@ namespace voicerack
                 paths.addIfNotAlreadyThere (f);
         };
 
-        addIfPresent (juce::File::getSpecialLocation (juce::File::windowsLocalAppData)
-                          .getChildFile ("Programs/Common/VST3"));
-        addIfPresent (juce::File ("C:/Program Files/Common Files/VST3"));
-        addIfPresent (juce::File ("C:/Program Files (x86)/Common Files/VST3"));
-        addIfPresent (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory)
-                          .getChildFile ("Common Files/VST3"));
+        // In "custom only" mode the four system folders are deliberately skipped:
+        // the scan must see exactly the folders the user picked, nothing else.
+        // This also hides Waves enumeration, which relies on a WaveShell bundle
+        // living in one of the system folders.
+        if (! isCustomOnly())
+        {
+            addIfPresent (juce::File::getSpecialLocation (juce::File::windowsLocalAppData)
+                              .getChildFile ("Programs/Common/VST3"));
+            addIfPresent (juce::File ("C:/Program Files/Common Files/VST3"));
+            addIfPresent (juce::File ("C:/Program Files (x86)/Common Files/VST3"));
+            addIfPresent (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory)
+                              .getChildFile ("Common Files/VST3"));
+        }
+
+        // User-added folders are always scanned, in both modes.
+        for (const auto& p : getCustomPaths())
+            addIfPresent (juce::File (p));
 
         return paths;
     }
@@ -171,6 +251,12 @@ namespace voicerack
     {
         const juce::ScopedLock sl (progressLock);
         return progressText;
+    }
+
+    PluginCatalog::ScanProgress PluginCatalog::getScanProgress() const
+    {
+        const juce::ScopedLock sl (progressLock);
+        return scanProgress;
     }
 
     //==============================================================================
@@ -267,12 +353,26 @@ namespace voicerack
         const auto total = (int) bundles.size();
         int done = 0;
 
+        {
+            const juce::ScopedLock sl (progressLock);
+            scanProgress = ScanProgress { 0, total, {}, false };
+            progressText = juce::String::fromUTF8 ("扫描中 0/") + juce::String (total);
+        }
+
         for (const auto& bundle : bundles)
         {
             if (threadShouldExit())
                 break;
 
             const auto path = bundle.getFullPathName();
+
+            // Publish the bundle about to be scanned so the progress window can
+            // show its name. Skipped (cached) bundles update the counter only.
+            {
+                const juce::ScopedLock sl (progressLock);
+                scanProgress.currentFile = bundle.getFileName();
+                scanProgress.timedOutLast = false;
+            }
 
             if (! forceRescan && cachedFiles.contains (path))
             {
@@ -292,6 +392,9 @@ namespace voicerack
 
             {
                 const juce::ScopedLock sl (progressLock);
+                scanProgress.done = done;
+                scanProgress.total = total;
+                scanProgress.timedOutLast = timedOut;
                 progressText = juce::String::fromUTF8 ("扫描中 ")
                              + juce::String (done) + "/" + juce::String (total)
                              + (timedOut ? juce::String::fromUTF8 (" · 超时跳过") : juce::String());
