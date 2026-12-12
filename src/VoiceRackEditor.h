@@ -10,6 +10,7 @@ namespace voicerack
     class VoiceRackProcessor;
     class ContactCard;
     class PresetNameDialog;
+    class ScanProgressWindow;
 
     /** Borderless text button, v6 `.btn-contact` metrics (13px, transparent, accent on hover). */
     class TextButtonComponent : public juce::Component
@@ -170,6 +171,9 @@ namespace voicerack
         void deleteCurrentPreset();
         void saveCurrentAsPreset();
         void scanWavesInProcess();
+        void manageScanPaths();
+        void addScanPath();
+        void refreshScanProgressWindow();
         void closePresetNameDialog();
         void loadPreset (const juce::String& name);
         void showContactCard();
@@ -226,6 +230,9 @@ namespace voicerack
         std::unique_ptr<PresetDropdown> presetDropdown;
         std::unique_ptr<PresetNameDialog> presetNameDialog;
         std::unique_ptr<juce::FileChooser> fileChooser;
+        std::unique_ptr<ScanProgressWindow> scanProgressWindow;
+        juce::StringArray customScanPaths;
+        double scanDoneCloseAt = 0.0;   // 0 = no pending close
 
         TextButtonComponent contactButton { juce::String::fromUTF8 ("联系作者") };
         std::unique_ptr<ContactCard> contactCard;
