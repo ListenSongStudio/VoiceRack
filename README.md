@@ -8,7 +8,7 @@ A standard 64-bit VST3 plugin container usable in any VST3 host — Reaper, Stud
 
 It was originally conceived for Elgato Wave Link, which cannot open multiple effect tracks like other hosts; the container packs a full chaining setup into a single slot. Wave Link has supported VST3 since 3.0, but the plugin has no host-specific dependency.
 
-- 版本 / Version：`0.18`（VST3，Windows x64）——版本号规则与变更记录见 `VERSION.md`
+- 版本 / Version：`0.20`（VST3，Windows x64）——版本号规则与变更记录见 `VERSION.md`，更新摘要见 `更新日志.md`
 - 授权 / License：**AGPLv3**（见 `LICENSE`）
 
 ---
@@ -100,7 +100,9 @@ It was originally conceived for Elgato Wave Link, which cannot open multiple eff
 
 ## 第三方插件兼容性
 
-- 首次使用无需手动扫描：第一次点槽位装载插件时，容器会在后台自动扫描系统 VST3 目录，界面仍可正常操作；插入 / 发送 / 总线三个区的区头会实时显示「扫描中 N/总数」，扫完自动弹出插件菜单。
+- 首次使用无需手动扫描：第一次点槽位装载插件时，容器会在后台自动扫描系统 VST3 目录，界面仍可正常操作；扫描时弹出进度窗显示当前正在扫描的插件名与进度，扫完自动关闭并弹出插件菜单。
+- 插件装在非标准目录时：打开插件菜单点「扫描目录…」，可添加或移除自定义 VST3 文件夹；每次改动后自动重新扫描。
+- 只扫自己的插件目录时：在同一子菜单勾选「仅扫描自定义目录」，容器将不再扫描系统默认的 VST3 文件夹，只扫描你添加的目录。开启前需至少添加一个自定义目录；关闭后恢复扫描系统目录。切换后自动重新扫描。此模式下 Waves 枚举项不显示。
 - 扫描在独立子进程中逐个插件进行；扫描结果作为插件清单缓存后，打开菜单只读取清单里的名字，不再加载第三方插件本体，所以是秒开。
 - 单个插件扫描失败（崩溃或超时）只影响它自己，会记入插件菜单底部的「查看 N 个无法扫描的插件」。这**不是永久黑名单**：点「重新扫描 VST3 列表…」即可全部重试；插件修复或重装后重新扫描，就能正常加载。
 - **Waves**：`WaveShell1-VST3*.vst3` 只是外壳，真正的插件存放在另外的 Waves 插件文件夹里，需看到真实宿主上下文才会枚举。首次使用时和 Waves 升级后，插件菜单底部出现「扫描 Waves 插件…」，点一次即可枚举，结果缓存后该项自动隐藏；枚举出的插件可正常加载。
