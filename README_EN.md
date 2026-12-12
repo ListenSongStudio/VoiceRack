@@ -4,7 +4,7 @@ A standard 64-bit VST3 plugin container usable in any VST3 host — Reaper, Stud
 
 It was originally conceived for Elgato Wave Link, which cannot open multiple effect tracks like other hosts; the container packs a full chaining setup into a single slot. Wave Link has supported VST3 since 3.0, but the plugin has no host-specific dependency.
 
-- Version: `0.18` (VST3, Windows x64) — see `VERSION.md` for the versioning rule and changelog
+- Version: `0.20` (VST3, Windows x64) — see `VERSION.md` for the versioning rule and changelog, `更新日志.md` for update summary
 - License: **AGPLv3** (see `LICENSE`)
 
 ---
@@ -96,7 +96,9 @@ A preset stores the entire effect chain (plugins and parameters in every slot) i
 
 ## Third-party Plugin Compatibility
 
-- No manual scanning on first use: the first time you load a plugin into a slot, the container scans the system VST3 folder in the background while the interface stays usable; the headers of the three zones show live progress such as "Scanning 12/158", and the plugin menu opens automatically when the scan finishes. Once cached, the menu opens instantly.
+- No manual scanning on first use: the first time you load a plugin into a slot, the container scans the system VST3 folder in the background while the interface stays usable; a progress window shows the name of the plugin currently being scanned and its progress, closes when done, and then opens the plugin menu automatically. Once cached, the menu opens instantly.
+- If your plugins live in a non-standard folder, open the plugin menu and use "Scan folders…" to add or remove custom VST3 folders; each change triggers an automatic rescan.
+- To scan only your own plugin folders, tick "Custom folders only" in the same submenu. The container then skips the default system VST3 folders and scans only the folders you added. At least one custom folder is required before enabling it; turning it off restores system-folder scanning. Either change triggers an automatic rescan. The Waves enumeration entry is hidden in this mode.
 - Scanning runs one plugin at a time in separate child processes; the result is cached as a plugin list, so opening the menu only reads the names in that list and does not load the third-party plugin modules — hence the instant open.
 - If a single plugin fails to scan (crashes or times out), only that plugin is affected and it is listed under "View N plugins that could not be scanned" at the bottom of the plugin menu. This is **not a permanent blacklist**: click "Rescan VST3 list…" to retry all plugins; once the plugin is fixed or reinstalled, a rescan makes it available again.
 - **Waves**: `WaveShell1-VST3*.vst3` is only a shell; the actual plugins live in a separate Waves plugin folder and only enumerate when they see a real host context. On first use or after a Waves upgrade, "Scan Waves plugins…" appears at the bottom of the plugin menu — click it once to enumerate. The entry hides itself once the result is cached; the enumerated plugins load normally.
