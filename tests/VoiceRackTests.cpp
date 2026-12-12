@@ -1513,6 +1513,109 @@ int main (int argc, char* argv[])
         check (cleared != nullptr && cleared->placeholder, juce::String::fromUTF8 ("移除后该槽回到空占位"));
     }
 
+    // --- Custom VST3 scan paths (0.19) -----------------------------------------
+    {
+        const auto pathsFile = voicerack::PluginCatalog::getCustomPathsFile();
+        const juce::String backup = pathsFile.existsAsFile() ? pathsFile.loadFileAsString() : juce::String();
+        const bool hadBackup = pathsFile.existsAsFile();
+
+        const auto tempDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("voicerack_scanpath_test");
+        tempDir.createDirectory();
+        const auto otherDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                  .getChildFile ("voicerack_scanpath_test2");
+        otherDir.createDirectory();
+
+        // Invalid (missing) folders must be dropped on write.
+        juce::StringArray input;
+        input.add (tempDir.getFullPathName());
+        input.add (juce::File::getSpecialLocation (juce::File::tempDirectory)
+                       .getChildFile ("__definitely_missing__").getFullPathName());
+        input.add (tempDir.getFullPathName());  // duplicate
+        voicerack::PluginCatalog::setCustomPaths (input);
+
+        const auto readBack = voicerack::PluginCatalog::getCustomPaths();
+        check (readBack.size() == 1, juce::String::fromUTF8 ("自定义扫描目录：无效/重复项被过滤"));
+        check (readBack.size() == 1 && readBack[0] == tempDir.getFullPathName(),
+               juce::String::fromUTF8 ("自定义扫描目录：有效路径可持久读回"));
+
+        // standardVst3Paths includes the custom folder.
+        bool inPaths = false;
+        const auto paths = voicerack::PluginCatalog::standardVst3Paths();
+        for (int i = 0; i < paths.getNumPaths(); ++i)
+            if (paths[i] == juce::File (tempDir.getFullPathName()))
+                inPaths = true;
+        check (inPaths, juce::String::fromUTF8 ("自定义扫描目录：已纳入扫描路径"));
+
+        // Restore the user's real file.
+        if (hadBackup)
+            pathsFile.replaceWithText (backup);
+        else
+            pathsFile.deleteFile();
+        tempDir.deleteRecursively();
+        otherDir.deleteRecursively();
+    }
+
+    // --- Structured scan progress (0.20) ---------------------------------------
+    {
+        juce::KnownPluginList localKnown;
+        juce::AudioPluginFormatManager localFormats;
+        voicerack::PluginCatalog catalog (localKnown, localFormats);
+        const auto p = catalog.getScanProgress();
+        check (p.done == 0 && p.total == 0 && p.currentFile.isEmpty(),
+               juce::String::fromUTF8 ("扫描进度结构：初始状态为空"));
+    }
+
+    // --- Custom-only scan mode (0.20) ------------------------------------------
+    {
+        const auto onlyFile = voicerack::PluginCatalog::getCustomOnlyFile();
+        const auto pathsFile = voicerack::PluginCatalog::getCustomPathsFile();
+        const juce::String backupPaths = pathsFile.existsAsFile() ? pathsFile.loadFileAsString() : juce::String();
+        const bool hadPaths = pathsFile.existsAsFile();
+        const bool hadOnly = onlyFile.existsAsFile();
+
+        const auto tempDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("voicerack_customonly_test");
+        tempDir.createDirectory();
+
+        juce::StringArray onlyOne;
+        onlyOne.add (tempDir.getFullPathName());
+        voicerack::PluginCatalog::setCustomPaths (onlyOne);
+
+        // Persist on/off.
+        voicerack::PluginCatalog::setCustomOnly (true);
+        check (voicerack::PluginCatalog::isCustomOnly(),
+               juce::String::fromUTF8 ("仅自定义模式：开关可持久打开"));
+        voicerack::PluginCatalog::setCustomOnly (false);
+        check (! voicerack::PluginCatalog::isCustomOnly(),
+               juce::String::fromUTF8 ("仅自定义模式：开关可持久关闭"));
+
+        // In normal mode the custom folder is present alongside system folders.
+        bool customInNormal = false;
+        const auto normal = voicerack::PluginCatalog::standardVst3Paths();
+        for (int i = 0; i < normal.getNumPaths(); ++i)
+            if (normal[i] == tempDir)
+                customInNormal = true;
+        check (customInNormal, juce::String::fromUTF8 ("仅自定义模式：关闭时自定义目录仍在路径中"));
+
+        // In custom-only mode EVERY returned path must be the chosen folder.
+        voicerack::PluginCatalog::setCustomOnly (true);
+        const auto only = voicerack::PluginCatalog::standardVst3Paths();
+        bool allCustom = only.getNumPaths() > 0;
+        for (int i = 0; i < only.getNumPaths(); ++i)
+            if (only[i] != tempDir)
+                allCustom = false;
+        check (allCustom, juce::String::fromUTF8 ("仅自定义模式：开启后只返回自定义目录，系统目录被排除"));
+
+        // Restore the user's real files.
+        voicerack::PluginCatalog::setCustomOnly (hadOnly);
+        if (hadPaths)
+            pathsFile.replaceWithText (backupPaths);
+        else
+            pathsFile.deleteFile();
+        tempDir.deleteRecursively();
+    }
+
     std::cout << (failures == 0 ? "ALL CHECKS PASSED" : (juce::String (failures) + " CHECK(S) FAILED"))
               << std::endl;
 
